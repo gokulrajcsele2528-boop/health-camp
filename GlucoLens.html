@@ -258,6 +258,9 @@ select:hover{background-image:var(--chev);background-repeat:no-repeat;background
 select option{color:#0d2130;background:#f4fbfd}
 [data-theme="dark"] select option{color:#e8f7fb;background:#0a2230}
 .actions{display:flex;align-items:center;gap:12px}
+.search-input{font:inherit;font-size:.9rem;color:var(--ink);min-height:41px;width:210px;box-sizing:border-box;padding:0 14px;background:var(--glass-subtle);border:1px solid var(--glass-border);border-radius:12px;backdrop-filter:blur(14px) saturate(160%);-webkit-backdrop-filter:blur(14px) saturate(160%);box-shadow:0 2px 10px rgba(10,54,78,.06),inset 0 1px 0 var(--glass-highlight)}
+.search-input::placeholder{color:var(--sub)}
+.search-input:hover{border-color:rgba(78,247,197,.62);background:var(--glass-hover)}
 .record-info{background:var(--record-bg);color:var(--record-ink);border:1px solid var(--glass-border);padding:12px 18px;border-radius:14px;margin-bottom:16px;font-size:.92rem;backdrop-filter:blur(16px) saturate(160%);-webkit-backdrop-filter:blur(16px) saturate(160%);box-shadow:inset 0 1px 0 var(--glass-highlight)}
 .grid{display:grid;grid-template-columns:1.35fr 1fr;gap:22px}
 .card{border-radius:var(--radius);background:var(--glass);border:1px solid var(--glass-border);box-shadow:var(--glass-shadow);backdrop-filter:blur(22px) saturate(175%);-webkit-backdrop-filter:blur(22px) saturate(175%);padding:26px 28px;min-width:0;transition:background .3s ease,border-color .3s ease,box-shadow .3s ease}
@@ -396,6 +399,7 @@ td button{min-height:30px;font-size:.83rem;padding:0 10px}
 <div class="stats" id="overview"></div>
 <div class="card spaced">
 <div class="row tablehead"><h2>Patient records</h2><div class="actions">
+<input class="search-input" type="search" id="recordSearch" aria-label="Search patient records" placeholder="Search records...">
 <select aria-label="Filter by outcome" id="outcome"><option value="all">All outcomes</option><option value="1">Diabetes</option><option value="0">No diabetes</option></select>
 <select aria-label="Filter by split" id="split"><option value="all">All records</option><option value="train">Training set</option><option value="test">Test set</option></select>
 </div></div>
@@ -510,10 +514,15 @@ const yes=rows.filter(r=>r[4]).length,missing=rows.filter(r=>r.slice(0,4).includ
 stats('overview',[['Records',rows.length,'Four input features'],['No diabetes',rows.length-yes,pct(1-yes/rows.length)+' of records'],['Diabetes',yes,pct(yes/rows.length)+' of records'],['Incomplete',missing,'One or more missing inputs']]);
 let page=0;
 function renderTable(){
- let group=$('split').value,label=$('outcome').value, filtered=rows.map((r,i)=>({r,i,set:r.length===6?'test':'train'})).filter(({r,set})=>(group==='all'||group===set)&&(label==='all'||+label===r[4]));
+ let group=$('split').value,label=$('outcome').value,term=$('recordSearch').value.trim().toLowerCase();
+ let filtered=rows.map((r,i)=>({r,i,set:r.length===6?'test':'train'})).filter(({r,i,set})=>{
+  let matchesFilters=(group==='all'||group===set)&&(label==='all'||+label===r[4]);
+  let searchable=[`#${i+1}`,...r.slice(0,4).map(v=>v||'—'),r[4]?'Diabetes':'No diabetes',set==='test'?'Test':'Train'].join(' ').toLowerCase();
+  return matchesFilters&&(!term||searchable.includes(term));
+ });
  let start=page*10;
- $('rows').innerHTML=filtered.slice(start,start+10).map(({r,i,set})=>`<tr><td>#${i+1}</td>${r.slice(0,4).map(v=>'<td>'+(v||'—')+'</td>').join('')}<td><span class="label ${r[4]?'yes':''}">${r[4]?'Diabetes':'No diabetes'}</span></td><td>${set==='test'?'Test':'Train'}</td><td><button data-record="${i}" ${r.slice(0,4).includes(0)?'disabled':''}>Try record</button></td></tr>`).join('');
- $('total').textContent=`${start+1}–${Math.min(start+10,filtered.length)} of ${filtered.length} records`;
+ $('rows').innerHTML=filtered.length?filtered.slice(start,start+10).map(({r,i,set})=>`<tr><td>#${i+1}</td>${r.slice(0,4).map(v=>'<td>'+(v||'—')+'</td>').join('')}<td><span class="label ${r[4]?'yes':''}">${r[4]?'Diabetes':'No diabetes'}</span></td><td>${set==='test'?'Test':'Train'}</td><td><button data-record="${i}" ${r.slice(0,4).includes(0)?'disabled':''}>Try record</button></td></tr>`).join(''):'<tr><td colspan="8">No records match your search.</td></tr>';
+ $('total').textContent=filtered.length?`${start+1}–${Math.min(start+10,filtered.length)} of ${filtered.length} records`:'0 of 0 records';
  $('prev').disabled=page===0;$('next').disabled=start+10>=filtered.length;
 }
 $('rows').onclick=e=>{let id=e.target.dataset.record;if(id!==undefined){const row=rows[+id];load(row);tab('predict');
@@ -521,7 +530,7 @@ $('rows').onclick=e=>{let id=e.target.dataset.record;if(id!==undefined){const ro
  $('recordInfo').textContent='Record #'+(+id+1)+' · '+(row.length===6?'Test set':'Training set')+' · Recorded label — '+(y?'Diabetes':'No diabetes')+' · '+(y===guess?'Correct prediction':(guess?'False positive':'False negative'));
  $('recordInfo').hidden=false}};
 $('prev').onclick=()=>{page--;renderTable()};$('next').onclick=()=>{page++;renderTable()};
-$('split').onchange=$('outcome').onchange=()=>{page=0;renderTable()};renderTable();
+$('split').onchange=$('outcome').onchange=$('recordSearch').oninput=()=>{page=0;renderTable()};renderTable();
 function download(name,body,type){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type}));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)}
 $('csv').onclick=()=>download('diabetes.csv',[...m.features,'Outcome'].join(',')+'\n'+rows.map(r=>r.slice(0,5).join(',')).join('\n'),'text/csv');
 $('export').onclick=()=>download('glucolens_model.json',JSON.stringify(m,null,2),'application/json');
